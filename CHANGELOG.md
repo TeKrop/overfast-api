@@ -2,6 +2,53 @@
 
 <!-- version list -->
 
+## v4.16.0 (2026-12-03)
+
+### Build System
+
+- Add complexipy cognitive complexity check
+  ([#490](https://github.com/TeKrop/overfast-api/pull/490),
+  [`049c98d`](https://github.com/TeKrop/overfast-api/commit/049c98de4e9d68a824023861fd2858baa4d2d325))
+
+- Replace ty with pyrefly (strict preset) ([#486](https://github.com/TeKrop/overfast-api/pull/486),
+  [`0ed9863`](https://github.com/TeKrop/overfast-api/commit/0ed9863bbbddd387b3dbc57da2a96e0b621742a2))
+
+- **deps**: Bump astral-sh/setup-uv from 10.3.3 to 10.4.0
+  ([#493](https://github.com/TeKrop/overfast-api/pull/493),
+  [`6781620`](https://github.com/TeKrop/overfast-api/commit/67816204a45d8b140af5a5cfdf4b06aaf94cec04))
+
+- **deps**: Bump dnspython from 2.9.1 to 2.9.2
+  ([#492](https://github.com/TeKrop/overfast-api/pull/492),
+  [`c9a632a`](https://github.com/TeKrop/overfast-api/commit/c9a632a5fe2b257a66eab7c0b3365d451e357a88))
+
+- **deps**: Bump the uv-deps group with 4 updates
+  ([#491](https://github.com/TeKrop/overfast-api/pull/491),
+  [`efbf8a9`](https://github.com/TeKrop/overfast-api/commit/efbf8a99b045fe2ce9d3e9914830c7fa54fe5939))
+
+### Features
+
+- Added Hudson hero ([#494](https://github.com/TeKrop/overfast-api/pull/494),
+  [`d098ad4`](https://github.com/TeKrop/overfast-api/commit/d098ad45b7ce78c63e7b49b2808a5b0e39ae9a20))
+
+### Refactoring
+
+- Enable ANN401, ban typing.cast, tighten Any usage
+  ([#488](https://github.com/TeKrop/overfast-api/pull/488),
+  [`3d68b90`](https://github.com/TeKrop/overfast-api/commit/3d68b9089dbe3b873c5e4e7560b7678858308d1b))
+
+- Type storage and cache return values with TypedDicts
+  ([#485](https://github.com/TeKrop/overfast-api/pull/485),
+  [`4a02f68`](https://github.com/TeKrop/overfast-api/commit/4a02f68dcf0d966d4fe588ee5ea3caf5ddab2f8b))
+
+- TypedDicts for static lists and generic StaticFetchConfig
+  ([#489](https://github.com/TeKrop/overfast-api/pull/489),
+  [`ee8607f`](https://github.com/TeKrop/overfast-api/commit/ee8607fe8924403ec61d8012a2ee50dce53ddf45))
+
+- **players**: Reduce _parse_career_stats complexity, drop inline pyrefly ignores
+  ([#487](https://github.com/TeKrop/overfast-api/pull/487),
+  [`9bac9fe`](https://github.com/TeKrop/overfast-api/commit/9bac9feb8c3163e0307e6a4740129e5df88eff94))
+
+
 ## v4.15.2 (2026-11-05)
 
 ### Bug Fixes
