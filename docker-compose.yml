@@ -6,7 +6,6 @@ services:
     command: /code/.venv/bin/fastapi run app/main.py --port 8080 --proxy-headers
     env_file: ${APP_VOLUME_PATH:-.}/.env
     volumes:
-      - static_volume:/code/static
       - ${APP_VOLUME_PATH:-/tmp}/app-logs:/code/logs
     depends_on:
       valkey:
@@ -100,7 +99,7 @@ services:
     entrypoint: ["/entrypoint.sh"]
     env_file: ${APP_VOLUME_PATH:-.}/.env
     volumes:
-      - static_volume:/static
+      - ./static:/static:ro
     depends_on:
       app:
         condition: service_healthy
@@ -233,7 +232,6 @@ services:
       start_period: 30s
 
 volumes:
-  static_volume:
   valkey-data:
   pg-data:
   prometheus-data:
