@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.16.1 (2026-12-04)
+
+### Bug Fixes
+
+- Serve static files from a bind mount instead of a named volume
+  ([#496](https://github.com/TeKrop/overfast-api/pull/496),
+  [`61d14fc`](https://github.com/TeKrop/overfast-api/commit/61d14fc5506e5fe6cf5770fb8e23498a9987d450))
+
+
 ## v4.16.0 (2026-12-03)
 
 ### Build System
