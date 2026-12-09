@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.16.3 (2026-12-09)
+
+### Bug Fixes
+
+- **players**: Skip the background refresh after a live profile fetch
+  ([#499](https://github.com/TeKrop/overfast-api/pull/499),
+  [`6aa03cd`](https://github.com/TeKrop/overfast-api/commit/6aa03cd0b32fa44e87133d3dd0ba340cd314ba81))
+
+
 ## v4.16.2 (2026-12-09)
 
 ### Bug Fixes
