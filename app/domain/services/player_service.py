@@ -124,12 +124,13 @@ class PlayerService(BaseService):
     # ------------------------------------------------------------------
 
     async def refresh_player_profile(self, player_id: str) -> None:
-        """Unconditionally fetch fresh player data from Blizzard and persist it.
+        """Refresh the stored player profile from Blizzard.
 
         Unlike the public endpoint methods, this method bypasses
         ``_get_fresh_stored_profile`` entirely, so the worker always
-        issues a live Blizzard request regardless of how recently the
-        profile was last stored.  This prevents the background refresh
+        fetches the player summary, and the HTML too unless ``lastUpdated``
+        is unchanged, regardless of how recently the profile was last
+        stored.  This prevents the background refresh
         task from silently no-oping when the stored profile is still
         within the staleness threshold.
 
@@ -262,6 +263,7 @@ class PlayerService(BaseService):
                 effective_id = identity.blizzard_id or player_id
                 html = await self._get_player_html(effective_id, identity)
                 data = data_factory(html, identity.player_summary)
+                # Live fetch: the stored age no longer applies.
                 age = 0
 
         except Exception as exc:  # noqa: BLE001

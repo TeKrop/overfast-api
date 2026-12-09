@@ -460,10 +460,9 @@ class TestExecutePlayerRequest:
         storage = FakeStorage()
         await storage.set_player_profile(
             "abc123|def456",
-            html=_TEKROP_HTML,
+            html="<html>stored</html>",
             summary=_PLAYER_SUMMARY,
         )
-        storage._profiles["abc123|def456"]["html"] = "<html>stored</html>"
         storage._profiles["abc123|def456"]["updated_at"] = int(time.time()) - 9999
         task_queue = AsyncMock()
         task_queue.is_job_pending_or_running = AsyncMock(return_value=False)
@@ -494,6 +493,7 @@ class TestExecutePlayerRequest:
             result, is_stale, age = await svc._execute_player_request(
                 "abc123|def456", "test-key", lambda html, _summary: {"html": html}
             )
+
         assert result == {"html": _TEKROP_HTML}
         assert is_stale is False
         assert age == 0
