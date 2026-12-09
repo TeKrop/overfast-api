@@ -133,9 +133,9 @@ def get_human_readable_duration(duration: int) -> str:
 def build_cache_key(request: Request) -> str:
     """Build a canonical cache key from the request URL path + query string.
 
-    Uses the raw query string (``request.url.query``) to preserve the original
-    percent-encoding, so the key matches what nginx stores in
-    ``api-cache:<request_uri>`` exactly.
+    The path is percent-decoded while the query string (``request.url.query``) keeps
+    its original encoding, so the key matches what nginx looks up in
+    ``api-cache:<uri>?<args>`` exactly.
     """
     qs = request.url.query
     return f"{request.url.path}?{qs}" if qs else request.url.path

@@ -57,7 +57,11 @@ local function handle_valkey_request()
         return ngx.exit(502)
     end
 
-    local cache_key = "api-cache:" .. ngx.var.request_uri
+    local args = ngx.var.args
+    local cache_key = "api-cache:" .. ngx.var.uri
+    if args and args ~= "" then
+        cache_key = cache_key .. "?" .. args
+    end
     valk:init_pipeline()
     valk:get(cache_key)
     valk:ttl(cache_key)
