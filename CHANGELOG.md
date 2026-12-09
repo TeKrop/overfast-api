@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v4.16.2 (2026-12-09)
+
+### Bug Fixes
+
+- Look up the API cache with the decoded path nginx-side
+  ([#498](https://github.com/TeKrop/overfast-api/pull/498),
+  [`05d820a`](https://github.com/TeKrop/overfast-api/commit/05d820a9be104e577eef48cae03ff0a6eb54aada))
+
+### Build System
+
+- **deps**: Bump filelock from 4.2.4 to 4.3.0
+  ([#497](https://github.com/TeKrop/overfast-api/pull/497),
+  [`86ba447`](https://github.com/TeKrop/overfast-api/commit/86ba447bb44660a5e3e8057c1ef324ac8bf5ea0b))
+
+
 ## v4.16.1 (2026-12-04)
 
 ### Bug Fixes
