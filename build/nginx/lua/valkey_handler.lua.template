@@ -57,7 +57,22 @@ local function handle_valkey_request()
         return ngx.exit(502)
     end
 
-    local cache_key = "api-cache:" .. ngx.var.request_uri
+    -- nginx merges slashes and resolves dot segments in ngx.var.uri, Starlette
+    -- doesn't: let FastAPI answer such paths rather than serve another path's entry
+    local raw_path = ngx.unescape_uri(ngx.var.request_uri:match("^[^?]*"))
+    if raw_path:find("//", 1, true) or (raw_path .. "/"):find("/%.%.?/") then
+        release(valk)
+        return ngx.exec("@fallback")
+    end
+
+    -- Same key as build_cache_key: Starlette's request.url.path is the decoded
+    -- path with ?, # and \ re-escaped, the query string stays raw
+    local path = ngx.var.uri:gsub("[?#\\]", { ["?"] = "%3F", ["#"] = "%23", ["\\"] = "%5C" })
+    local args = ngx.var.args
+    local cache_key = "api-cache:" .. path
+    if args and args ~= "" then
+        cache_key = cache_key .. "?" .. args
+    end
     valk:init_pipeline()
     valk:get(cache_key)
     valk:ttl(cache_key)
