@@ -463,8 +463,7 @@ class TestExecutePlayerRequest:
             html=_TEKROP_HTML,
             summary=_PLAYER_SUMMARY,
         )
-        # Age the profile beyond the staleness threshold (so _get_fresh_stored_profile → None)
-        # Then it goes to slow path; we mock the identity resolution and html fetch
+        storage._profiles["abc123|def456"]["html"] = "<html>stored</html>"
         storage._profiles["abc123|def456"]["updated_at"] = int(time.time()) - 9999
         task_queue = AsyncMock()
         task_queue.is_job_pending_or_running = AsyncMock(return_value=False)
@@ -493,9 +492,9 @@ class TestExecutePlayerRequest:
             s.player_staleness_threshold = 3600
             s.career_path_cache_timeout = 300
             result, is_stale, age = await svc._execute_player_request(
-                "abc123|def456", "test-key", lambda _html, _summary: {}
+                "abc123|def456", "test-key", lambda html, _summary: {"html": html}
             )
-        assert result == {}
+        assert result == {"html": _TEKROP_HTML}
         assert is_stale is False
         assert age == 0
         task_queue.enqueue.assert_not_awaited()
@@ -547,6 +546,51 @@ class TestExecutePlayerRequest:
         assert storage._profiles["abc123|def456"]["updated_at"] > expired_at
         assert is_stale is False
         task_queue.enqueue.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_missing_last_updated_fetches_the_profile_page(self):
+        """Without a ``lastUpdated`` on either side, the stored HTML cannot be
+        verified as current, so the profile page is fetched again."""
+        summary = {k: v for k, v in _PLAYER_SUMMARY.items() if k != "lastUpdated"}
+        storage = FakeStorage()
+        await storage.set_player_profile(
+            "abc123|def456",
+            html="<html>stored</html>",
+            summary=summary,
+            battletag="TeKrop-2217",
+        )
+        storage._profiles["abc123|def456"]["updated_at"] = int(time.time()) - 9999
+        svc = _make_service(storage=storage)
+
+        with (
+            patch(
+                "app.domain.services.player_service.is_blizzard_id", return_value=False
+            ),
+            patch(
+                "app.domain.services.player_service.fetch_player_summary_json",
+                new_callable=AsyncMock,
+                return_value=[summary],
+            ),
+            patch(
+                "app.domain.services.player_service.parse_player_summary_json",
+                return_value=summary,
+            ),
+            patch(
+                "app.domain.services.player_service.fetch_player_html",
+                new_callable=AsyncMock,
+                return_value=(_TEKROP_HTML, "abc123|def456"),
+            ) as mock_fetch,
+            patch("app.domain.services.player_service.settings") as s,
+        ):
+            s.player_staleness_threshold = 3600
+            s.career_path_cache_timeout = 300
+            s.unknown_players_cache_enabled = False
+            result, _is_stale, _age = await svc._execute_player_request(
+                "TeKrop-2217", "test-key", lambda html, _summary: {"html": html}
+            )
+
+        mock_fetch.assert_awaited_once()
+        assert result == {"html": _TEKROP_HTML}
 
     @pytest.mark.asyncio
     async def test_fast_path_preserves_stored_at_in_cache(self):

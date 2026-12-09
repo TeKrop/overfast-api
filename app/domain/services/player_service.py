@@ -412,7 +412,7 @@ class PlayerService(BaseService):
         if (
             player_cache is not None
             and is_expected_html_locale(player_cache["profile"])
-            and identity.player_summary
+            and identity.player_summary.get("lastUpdated") is not None
             and player_cache["summary"].get("lastUpdated")
             == identity.player_summary.get("lastUpdated")
         ):

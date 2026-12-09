@@ -217,7 +217,7 @@ sequenceDiagram
         Nginx->>+App: Forward request
         alt Fresh profile in PostgreSQL
             App->>Valkey: Store fresh SWR envelope
-        else Stale profile in PostgreSQL
+        else Profile past half the staleness threshold
             App->>Worker: Enqueue refresh_player_profile
             App->>Valkey: Store stale SWR envelope (short TTL)
             Note over Worker,Blizzard: Async background refresh
@@ -234,7 +234,7 @@ sequenceDiagram
                 Worker->>PostgreSQL: Upsert player profile
                 Worker->>Valkey: Store fresh SWR envelope
             end
-        else No profile yet — first request
+        else No profile yet, or profile past the staleness threshold
             App->>+Blizzard: Fetch search + player HTML
             Blizzard-->>-App: Return data
             App->>App: Parse HTML
