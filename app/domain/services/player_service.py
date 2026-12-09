@@ -124,12 +124,13 @@ class PlayerService(BaseService):
     # ------------------------------------------------------------------
 
     async def refresh_player_profile(self, player_id: str) -> None:
-        """Unconditionally fetch fresh player data from Blizzard and persist it.
+        """Refresh the stored player profile from Blizzard.
 
         Unlike the public endpoint methods, this method bypasses
         ``_get_fresh_stored_profile`` entirely, so the worker always
-        issues a live Blizzard request regardless of how recently the
-        profile was last stored.  This prevents the background refresh
+        fetches the player summary, and the HTML too unless ``lastUpdated``
+        is unchanged, regardless of how recently the profile was last
+        stored.  This prevents the background refresh
         task from silently no-oping when the stored profile is still
         within the staleness threshold.
 
@@ -142,7 +143,7 @@ class PlayerService(BaseService):
         try:
             identity = await self._resolve_player_identity(player_id)
             effective_id = identity.blizzard_id or player_id
-            await self._get_player_html(effective_id, identity, force_update=True)
+            await self._get_player_html(effective_id, identity)
             await self._evict_player_cache_keys(player_id)
         except Exception as exc:  # noqa: BLE001
             await self._handle_player_exceptions(exc, player_id, identity)
@@ -262,6 +263,8 @@ class PlayerService(BaseService):
                 effective_id = identity.blizzard_id or player_id
                 html = await self._get_player_html(effective_id, identity)
                 data = data_factory(html, identity.player_summary)
+                # Live fetch: the stored age no longer applies.
+                age = 0
 
         except Exception as exc:  # noqa: BLE001
             await self._handle_player_exceptions(exc, player_id, identity)
@@ -383,18 +386,15 @@ class PlayerService(BaseService):
         self,
         effective_id: str,
         identity: PlayerIdentity,
-        *,
-        force_update: bool = False,
     ) -> str:
         """Return player HTML, always storing fresh HTML in persistent storage.
 
         Priority order:
         1. ``identity.cached_html`` — fetched during identity resolution; store and return.
         2. persistent storage hit with matching ``lastUpdated`` — the profile hasn't changed
-           on Blizzard's side, so there is no need to re-fetch the HTML page.  When
-           ``force_update=True`` (background worker), ``update_player_profile_cache`` is
-           called with the existing HTML to bump ``updated_at`` and reset the staleness clock.
-           Battletag is backfilled in either case when it was previously missing.
+           on Blizzard's side, so there is no need to re-fetch the HTML page.
+           ``update_player_profile_cache`` is still called with the existing HTML to bump
+           ``updated_at`` and reset the staleness clock, backfilling a missing battletag.
         3. Fetch from Blizzard, store, return.
         """
         if identity.cached_html:
@@ -414,21 +414,18 @@ class PlayerService(BaseService):
         if (
             player_cache is not None
             and is_expected_html_locale(player_cache["profile"])
-            and identity.player_summary
+            and identity.player_summary.get("lastUpdated") is not None
             and player_cache["summary"].get("lastUpdated")
             == identity.player_summary.get("lastUpdated")
         ):
             html = player_cache["profile"]
-            if force_update or (
-                identity.battletag_input and not player_cache.get("battletag")
-            ):
-                await self.update_player_profile_cache(
-                    effective_id,
-                    identity.player_summary,
-                    html,
-                    identity.battletag_input,
-                    player_cache.get("name"),
-                )
+            await self.update_player_profile_cache(
+                effective_id,
+                identity.player_summary,
+                html,
+                identity.battletag_input,
+                player_cache.get("name"),
+            )
             return html
 
         html, _ = await fetch_player_html(self.blizzard_client, effective_id)
