@@ -133,9 +133,10 @@ def get_human_readable_duration(duration: int) -> str:
 def build_cache_key(request: Request) -> str:
     """Build a canonical cache key from the request URL path + query string.
 
-    The path is percent-decoded while the query string (``request.url.query``) keeps
-    its original encoding, so the key matches what nginx looks up in
-    ``api-cache:<uri>?<args>`` exactly.
+    The path is percent-decoded, except that Starlette re-escapes ``?``, ``#`` and
+    ``\\`` (``%3F``, ``%23``, ``%5C``). The query string (``request.url.query``) keeps
+    its original encoding. nginx rebuilds the same key from ``ngx.var.uri`` and
+    ``ngx.var.args`` in ``valkey_handler.lua.template``: keep both in sync.
     """
     qs = request.url.query
     return f"{request.url.path}?{qs}" if qs else request.url.path

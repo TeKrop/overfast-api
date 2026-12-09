@@ -1,7 +1,8 @@
 from unittest.mock import MagicMock, patch
+from urllib.parse import unquote
 
 import pytest
-from fastapi import status
+from fastapi import Request, status
 from fastapi.responses import Response
 
 from app.api import helpers as api_helpers
@@ -35,6 +36,35 @@ def test_get_human_readable_duration(input_duration: int, result: str):
     actual = api_helpers.get_human_readable_duration(input_duration)
 
     assert actual == result
+
+
+@pytest.mark.parametrize(
+    ("raw_path", "query_string", "expected"),
+    [
+        ("/heroes", b"", "/heroes"),
+        ("/heroes", b"role=tank", "/heroes?role=tank"),
+        ("/heroes", b"name=a%20b", "/heroes?name=a%20b"),
+        ("/players/abc%7C123/summary", b"", "/players/abc|123/summary"),
+        ("/players/Zo%C3%A9", b"", "/players/Zoé"),
+        ("/players/TeKrop%232217", b"", "/players/TeKrop%232217"),
+        ("/heroes%3Frole=tank", b"", "/heroes%3Frole=tank"),
+        ("/players/a%5Cb", b"", "/players/a%5Cb"),
+    ],
+)
+def test_build_cache_key(raw_path: str, query_string: bytes, expected: str):
+    # nginx's valkey_handler.lua.template builds the same keys: keep both in sync
+    request = Request(
+        {
+            "type": "http",
+            "path": unquote(raw_path),
+            "query_string": query_string,
+            "headers": [],
+        }
+    )
+
+    actual = api_helpers.build_cache_key(request)
+
+    assert actual == expected
 
 
 # ── _build_embed ──────────────────────────────────────────────────────────────
