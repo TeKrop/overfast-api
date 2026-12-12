@@ -14,11 +14,22 @@
 
 ## Table of contents
 * [✨ Live instance](#-live-instance)
-* [🐋 Run for production](#-run-for-production)
-* [💽 Run as developer](#-run-as-developer)
-* [👨‍💻 Technical details](#-technical-details)
-* [🐍 Architecture](#-architecture)
-* [📊 Monitoring](#-monitoring)
+  * [Data conventions](#data-conventions)
+  * [Cache durations](#cache-durations)
+* [🐋 Self-hosting](#-self-hosting)
+  * [Running behind a reverse proxy](#running-behind-a-reverse-proxy)
+  * [Settings](#settings)
+  * [Monitoring](#monitoring)
+* [🐍 How it works](#-how-it-works)
+  * [Layered architecture](#layered-architecture)
+  * [Caching and request flow](#caching-and-request-flow)
+  * [Player profile flow](#player-profile-flow)
+  * [Background worker](#background-worker)
+  * [Blizzard throttle](#blizzard-throttle-tcp-slow-start--aimd)
+* [💽 Development](#-development)
+  * [Code quality](#code-quality)
+  * [Testing](#testing)
+  * [Pre-commit](#pre-commit)
 * [🤝 Contributing](#-contributing)
 * [🚀 Community projects](#-community-projects)
 * [🙏 Credits](#-credits)
@@ -32,7 +43,25 @@ The live instance operates with a rate limit applied per second, shared across a
 - Swagger UI : https://overfast-api.tekrop.fr/docs
 - Status page : https://uptime-overfast-api.tekrop.fr/
 
-## 🐋 Run for production
+### Data conventions
+
+In player career statistics, various conversions are applied for ease of use:
+- **Duration values** are converted to **seconds** (integer)
+- **Percent values** are represented as **integers**, omitting the percent symbol
+- Integer and float string representations are converted to their respective types
+
+### Cache durations
+
+Below is the current list of TTL values configured for the API cache. The latest values are available on the API homepage.
+* Heroes list : 1 day
+* Hero specific data : 1 day
+* Roles list : 1 day
+* Gamemodes list : 1 day
+* Maps list : 1 day
+* Players career : 1 hour
+* Players search : 10 min
+
+## 🐋 Self-hosting
 Running the project is straightforward. Ensure you have `docker` and `docker compose` installed. Next, generate a `.env` file using the provided `.env.dist` template, and set `POSTGRES_PASSWORD` (and `GRAFANA_ADMIN_PASSWORD` if enabling monitoring) — these ship blank on purpose. `POSTGRES_PASSWORD` is required by docker compose itself; `GRAFANA_ADMIN_PASSWORD` is checked by the `just up`/`make up` monitoring targets before starting the stack. Finally, if `just` is already installed on your machine, execute the following command :
 
 ```shell
@@ -45,14 +74,327 @@ You can also use the `Makefile` alternative :
 make up
 ```
 
-> ⚠️ **Running behind another reverse proxy?** Set `TRUSTED_PROXY_CIDRS` in your `.env`, otherwise all your users will share a single rate limit bucket.
->
-> nginx rate limits per client IP using the TCP peer address. When another proxy sits in front of the stack, every request appears to come from that proxy, so the whole traffic ends up throttled as one client. Set `TRUSTED_PROXY_CIDRS` to the CIDR(s) your proxy connects from (e.g. `172.16.0.0/12` for a host level proxy reaching the published port), so the real client IP is recovered from the `X-Forwarded-For` header. Your proxy must forward it with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
->
-> Leave it empty when nginx is exposed directly to the internet : the header is then ignored, which is exactly what prevents clients from spoofing it to bypass the rate limit. Never set it to `0.0.0.0/0`, as it would trust every client and allow anyone to bypass the rate limit.
+### Running behind a reverse proxy
 
-## 💽 Run as developer
-Same as earlier, ensure you have `docker` and `docker compose` installed, and generate a `.env` file using the provided `.env.dist` template. You can customize the `.env` file according to your requirements to configure the volumes used by the OverFast API.
+> ⚠️ Set `TRUSTED_PROXY_CIDRS` in your `.env`, otherwise all your users will share a single rate limit bucket.
+
+nginx rate limits per client IP using the TCP peer address. When another proxy sits in front of the stack, every request appears to come from that proxy, so the whole traffic ends up throttled as one client. Set `TRUSTED_PROXY_CIDRS` to the CIDR(s) your proxy connects from (e.g. `172.16.0.0/12` for a host level proxy reaching the published port), so the real client IP is recovered from the `X-Forwarded-For` header. Your proxy must forward it with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+
+Leave it empty when nginx is exposed directly to the internet : the header is then ignored, which is exactly what prevents clients from spoofing it to bypass the rate limit. Never set it to `0.0.0.0/0`, as it would trust every client and allow anyone to bypass the rate limit.
+
+### Settings
+Should you wish to customize according to your specific requirements, here is a detailed list of available settings:
+
+- `APP_VOLUME_PATH`: Folder for shared app data like logs, Valkey save file and dotenv file (app settings)
+- `APP_PORT`: Port for the app container (default is `80`).
+- `APP_BASE_URL` : Base URL for exposed links in endpoints like player search and maps listing.
+- `TRUSTED_PROXY_CIDRS`: Comma-separated CIDRs of upstream proxies allowed to set `X-Forwarded-For` (e.g. `10.0.0.0/8,172.16.0.0/12`). Empty by default, meaning rate limits key on the TCP peer address. See [Running behind a reverse proxy](#running-behind-a-reverse-proxy).
+- `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: PostgreSQL connection settings for persistent storage. `POSTGRES_PASSWORD` has no default and **must** be set in `.env`, docker compose will refuse to start otherwise.
+
+You likely won't need to modify other generic settings, but if you're curious about their functionality, consult the docstrings within the `app/config.py` file for further details.
+
+### Monitoring
+
+OverFast API ships an optional observability stack built on **Prometheus** and **Grafana**. When enabled, metrics are collected from two sources: **Nginx/OpenResty** (all requests, including Valkey cache hits) via a Lua module, and **FastAPI middleware** (requests that reach the app — cache misses only). Both sources normalize dynamic path segments (player IDs, hero keys) to prevent cardinality explosion, using matching Python and Lua implementations.
+
+![Grafana dashboard screenshot](static/monitoring/grafana_dashboard.png)
+
+Key metrics tracked include request rates and status code distribution, cache hit/miss ratios, Blizzard upstream call rates, AIMD throttle state, and background task throughput. Auto-provisioned Grafana dashboards cover API usage, API health, Blizzard calls, tasks & rate limiting, and system metrics.
+
+Enable the full stack with a single command:
+
+```shell
+just up monitoring=true
+```
+
+`GRAFANA_ADMIN_PASSWORD` has no default and **must** be set in `.env`; `just up monitoring`/`make up_monitoring` refuse to start the stack otherwise.
+
+For detailed metric definitions, normalization rules, dashboard descriptions, and troubleshooting, see [app/monitoring/README.md](app/monitoring/README.md).
+
+## 🐍 How it works
+
+The request, player profile and worker diagrams below share the same color code:
+
+| Color | Meaning |
+|---|---|
+| 🔵 Blue | Cache layer (Nginx, Valkey) |
+| 🟣 Purple | Application (FastAPI app, taskiq worker) |
+| 🩷 Pink | Persistent storage (PostgreSQL) |
+| 🟠 Orange | External source (Blizzard) |
+| 🟢 Green | Fresh data path |
+| 🟡 Yellow | Stale data path, a background refresh is enqueued |
+| 🔴 Red | No usable data, Blizzard is called synchronously |
+
+### Layered architecture
+
+The codebase follows strict DDD layering — dependencies only flow inward. `domain` has no knowledge of FastAPI, Valkey, or Postgres; it only sees `typing.Protocol` ports, which `adapters` implement.
+
+```mermaid
+flowchart TD
+    api["api — routers, DI, response models"] --> domain
+    api --> adapters
+    api --> infrastructure
+    adapters["adapters — Blizzard client, Valkey cache, Postgres storage, taskiq"] --> domain
+    adapters --> infrastructure
+    domain["domain — parsers, services (SWR), ports"] -.->|logger only| infrastructure["infrastructure — logger, singletons, error helpers"]
+
+    classDef api fill:#3b82f633,stroke:#3b82f6
+    classDef adapters fill:#a855f733,stroke:#a855f7
+    classDef domain fill:#22c55e33,stroke:#22c55e
+    classDef infra fill:#9ca3af33,stroke:#9ca3af
+    class api api
+    class adapters adapters
+    class domain domain
+    class infrastructure infra
+```
+
+### Caching and request flow
+
+OverFast API uses **Valkey** for two things:
+- **API cache**: maps each URI (the cache key) to an **SWR envelope**, a JSON object with the response payload and three timestamps: `stored_at`, `staleness_threshold`, and `stale_while_revalidate`. Nginx reads this envelope directly, so cached responses never reach FastAPI.
+- **Player negative cache**: short-lived entries for unknown players. Player profiles themselves live in **PostgreSQL**.
+
+A request goes through two steps. First, Nginx looks the URI up in Valkey. If the key exists, Nginx answers alone. It computes the `Age` header from `stored_at`, and adds `stale-while-revalidate` to `Cache-Control` when the envelope carries one.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    box rgba(59,130,246,0.12) Cache layer
+        participant Nginx
+        participant Valkey
+    end
+    box rgba(168,85,247,0.12) Application
+        participant App
+    end
+
+    User->>Nginx: Make an API request
+    Nginx->>Valkey: Check API cache (SWR envelope)
+
+    alt Cache hit
+        rect rgba(34,197,94,0.15)
+            Valkey-->>Nginx: Return SWR envelope
+            Nginx-->>User: 200 OK with Age and Cache-Control headers
+        end
+    else Cache miss
+        rect rgba(239,68,68,0.12)
+            Valkey-->>Nginx: No result
+            Nginx->>App: Forward request (next diagram)
+        end
+    end
+```
+
+On a cache miss, the App loads the data from PostgreSQL and picks one of three paths depending on its age:
+
+- **Fresh** (age < `staleness_threshold`): the App writes a new envelope to Valkey and returns the data.
+- **Stale** (age ≥ `staleness_threshold`): the App returns the stored data, writes an envelope with `stale_while_revalidate` set, and enqueues a background refresh for the worker.
+- **No data yet**: the App fetches from Blizzard, parses the response, stores it, and returns it.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    box rgba(59,130,246,0.12) Cache layer
+        participant Nginx
+        participant Valkey
+    end
+    box rgba(168,85,247,0.12) Application
+        participant App
+        participant Worker
+    end
+    box rgba(236,72,153,0.12) Storage
+        participant PostgreSQL
+    end
+    box rgba(249,115,22,0.12) External
+        participant Blizzard
+    end
+
+    Nginx->>+App: Forward request
+    App->>PostgreSQL: Load stored data
+
+    alt Fresh data in storage
+        rect rgba(34,197,94,0.15)
+            App->>Valkey: Store fresh SWR envelope
+        end
+    else Stale data in storage
+        rect rgba(234,179,8,0.15)
+            App->>Worker: Enqueue background refresh
+            App->>Valkey: Store SWR envelope (stale-while-revalidate set)
+        end
+    else No data yet — first request
+        rect rgba(239,68,68,0.12)
+            App->>+Blizzard: Fetch data
+            Blizzard-->>-App: Return data
+            App->>App: Parse response
+            App->>PostgreSQL: Store data
+            App->>Valkey: Store fresh SWR envelope
+        end
+    end
+    App-->>-Nginx: Return data
+```
+
+The worker side of the stale path is described in [Background worker](#background-worker).
+
+### Player profile flow
+
+Player profiles go through the same Nginx lookup. On a cache miss, the App uses the age of the profile stored in **PostgreSQL**. A profile counts as stale from half the staleness threshold, so the worker refreshes it before it expires.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    box rgba(59,130,246,0.12) Cache layer
+        participant Nginx
+        participant Valkey
+    end
+    box rgba(168,85,247,0.12) Application
+        participant App
+        participant Worker
+    end
+    box rgba(236,72,153,0.12) Storage
+        participant PostgreSQL
+    end
+    box rgba(249,115,22,0.12) External
+        participant Blizzard
+    end
+
+    Nginx->>+App: Forward player profile request
+    App->>PostgreSQL: Load stored profile
+
+    alt Age below half the staleness threshold
+        rect rgba(34,197,94,0.15)
+            App->>Valkey: Store fresh SWR envelope
+        end
+    else Age past half the staleness threshold
+        rect rgba(234,179,8,0.15)
+            App->>Worker: Enqueue refresh_player_profile
+            App->>Valkey: Store SWR envelope (stale-while-revalidate set)
+        end
+    else No profile, or age past the staleness threshold
+        rect rgba(239,68,68,0.12)
+            App->>+Blizzard: Fetch search data (lastUpdated)
+            Blizzard-->>-App: Return search data
+            alt lastUpdated unchanged
+                App->>PostgreSQL: Bump updated_at (reuse stored HTML)
+            else Profile changed, or no profile yet
+                App->>+Blizzard: Fetch player HTML
+                Blizzard-->>-App: Return HTML
+                App->>PostgreSQL: Upsert player profile
+            end
+            App->>App: Parse HTML
+            App->>Valkey: Store fresh SWR envelope
+        end
+    end
+    App-->>-Nginx: Return data
+```
+
+The `refresh_player_profile` task compares the current `lastUpdated` value from the Blizzard search endpoint with the stored one before deciding whether to download the HTML again. It then evicts the player's API cache keys, so the next request reads the refreshed profile.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    box rgba(59,130,246,0.12) Cache layer
+        participant Valkey
+    end
+    box rgba(168,85,247,0.12) Application
+        participant Worker
+    end
+    box rgba(236,72,153,0.12) Storage
+        participant PostgreSQL
+    end
+    box rgba(249,115,22,0.12) External
+        participant Blizzard
+    end
+
+    Worker->>+Blizzard: Fetch search data (lastUpdated)
+    Blizzard-->>-Worker: Return search data
+    Worker->>+PostgreSQL: Load stored profile
+    PostgreSQL-->>-Worker: Return stored profile
+    alt lastUpdated unchanged
+        rect rgba(34,197,94,0.15)
+            Worker->>PostgreSQL: Bump updated_at (reuse stored HTML)
+        end
+    else Profile changed
+        rect rgba(234,179,8,0.15)
+            Worker->>+Blizzard: Fetch player HTML
+            Blizzard-->>-Worker: Return HTML
+            Worker->>PostgreSQL: Upsert player profile
+        end
+    end
+    Worker->>Valkey: Evict player API cache keys
+```
+
+### Background worker
+
+OverFast API runs a separate **taskiq** worker process alongside the FastAPI app:
+
+```shell
+# Worker
+taskiq worker app.worker:broker
+# Scheduler
+taskiq scheduler app.worker:scheduler
+```
+
+**On-demand tasks** (enqueued by the App when it serves stale data):
+- `refresh_heroes`, `refresh_hero`, `refresh_roles`, `refresh_maps`, `refresh_gamemodes`
+- `refresh_player_profile`
+
+**Scheduled cron tasks**:
+- `cleanup_stale_players` — daily at 03:00 UTC (removes expired profiles from PostgreSQL)
+- `check_new_hero` — daily at 02:00 UTC (detects newly released heroes)
+
+The broker is a custom `ValkeyListBroker` backed by Valkey lists. Deduplication is handled by `ValkeyTaskQueue`, which uses `SET NX` so the same entity (e.g. a player battletag) is never enqueued twice for the same task type.
+
+```mermaid
+flowchart LR
+    App -->|stale data served| Queue
+    Queue[(Valkey task list)] -->|BRPOP| Worker
+    Worker -->|fetch| Blizzard
+    Worker -->|upsert| PostgreSQL[(PostgreSQL)]
+    Worker -->|store envelope or evict keys| Valkey[(Valkey API cache)]
+
+    classDef app fill:#a855f733,stroke:#a855f7
+    classDef cache fill:#3b82f633,stroke:#3b82f6
+    classDef storage fill:#ec489933,stroke:#ec4899
+    classDef external fill:#f9731633,stroke:#f97316
+    class App,Worker app
+    class Queue,Valkey cache
+    class PostgreSQL storage
+    class Blizzard external
+```
+
+### Blizzard throttle (TCP Slow Start + AIMD)
+
+The `BlizzardThrottle` component manages a self-adjusting inter-request delay that maximises throughput without triggering Blizzard 403s. **Only the HTTP status code is used as a signal** — response latency is intentionally ignored because player profiles are inherently slow and do not indicate rate limiting.
+
+Throttle state (`throttle:delay`, `throttle:ssthresh`, `throttle:streak`, `throttle:last_403`, `throttle:last_request`) is persisted in Valkey so it survives restarts and is shared between the API and worker processes.
+
+The throttle moves between three phases. Within a phase, every 200 increments a streak counter and any other status resets it. The table gives what happens when the streak reaches its target.
+
+| Phase | Condition | Behaviour |
+|---|---|---|
+| **Slow Start** | `delay > ssthresh` | Halve delay every N consecutive 200s — fast exponential convergence |
+| **AIMD** | `delay ≤ ssthresh` | Subtract `delta` (50 ms) every M consecutive 200s, down to `min_delay` — cautious linear probe |
+| **Penalty** | Any 403 | Double delay (min `penalty_delay`), set `ssthresh = delay × 2`, reset streak, block recovery for `penalty_duration` s |
+
+```mermaid
+stateDiagram-v2
+    [*] --> SlowStart : startup
+    SlowStart --> SlowStart : N × 200 — halve delay
+    SlowStart --> AIMD : delay ≤ ssthresh
+    AIMD --> AIMD : M × 200 — delay −= delta
+    SlowStart --> Penalty : 403
+    AIMD --> Penalty : 403
+    Penalty --> SlowStart : penalty_duration elapsed
+
+    classDef slow fill:#eab30833,stroke:#eab308
+    classDef aimd fill:#22c55e33,stroke:#22c55e
+    classDef penalty fill:#ef444433,stroke:#ef4444
+    class SlowStart slow
+    class AIMD aimd
+    class Penalty penalty
+```
+
+## 💽 Development
+Same as for self-hosting, ensure you have `docker` and `docker compose` installed, and generate a `.env` file using the provided `.env.dist` template. You can customize the `.env` file according to your requirements to configure the volumes used by the OverFast API (see [Settings](#settings)).
 
 Then, execute the following commands to launch the dev server (you can still use the `make` alternative if `just` is not installed on your machine) :
 
@@ -63,18 +405,7 @@ just start_testing  # Launch OverFast API (testing mode, with reverse proxy)
 ```
 The dev server will be running on the port `8000`. Reverse proxy will be running on the port `8080` in testing mode. You can use the `just down` command to stop and remove the containers. Feel free to type `just` or `just help` to access a comprehensive list of all available commands for your reference.
 
-### Generic settings
-Should you wish to customize according to your specific requirements, here is a detailed list of available settings:
-
-- `APP_VOLUME_PATH`: Folder for shared app data like logs, Valkey save file and dotenv file (app settings)
-- `APP_PORT`: Port for the app container (default is `80`).
-- `APP_BASE_URL` : Base URL for exposed links in endpoints like player search and maps listing.
-- `TRUSTED_PROXY_CIDRS`: Comma-separated CIDRs of upstream proxies allowed to set `X-Forwarded-For` (e.g. `10.0.0.0/8,172.16.0.0/12`). Empty by default, meaning rate limits key on the TCP peer address. See the warning in the [production section](#-run-for-production).
-- `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: PostgreSQL connection settings for persistent storage. `POSTGRES_PASSWORD` has no default and **must** be set in `.env`, docker compose will refuse to start otherwise.
-
-You likely won't need to modify other generic settings, but if you're curious about their functionality, consult the docstrings within the `app/config.py` file for further details.
-
-### Code Quality
+### Code quality
 The code quality is checked using `ruff` for linting and formatting, and `pyrefly` for type checking. I'm also using `ruff format` for imports ordering and code formatting, enforcing PEP-8 convention on my code. To check the quality of the code, you just have to run the following commands :
 
 ```shell
@@ -97,7 +428,6 @@ just test tests/domain/services
 make test PYTEST_ARGS="tests/domain/services"
 ```
 
-
 ### Pre-commit
 The project is using [pre-commit](https://pre-commit.com/) framework to ensure code quality before making any commit on the repository. After installing the project dependencies, you can install the pre-commit by using the `pre-commit install` command.
 
@@ -105,230 +435,6 @@ The configuration can be found in the `.pre-commit-config.yaml` file. It runs th
 - `ruff` for linting and auto-fixing
 - `ruff format` for code formatting
 - `pyrefly` for type checking
-
-## 👨‍💻 Technical details
-
-### Computed statistics values
-
-In player career statistics, various conversions are applied for ease of use:
-- **Duration values** are converted to **seconds** (integer)
-- **Percent values** are represented as **integers**, omitting the percent symbol
-- Integer and float string representations are converted to their respective types
-
-### Valkey caching
-
-OverFast API integrates a **Valkey**-based cache system with two main components:
-- **API Cache**: This high-level cache associates URIs (cache keys) with a **SWR envelope** — a JSON object containing the response payload alongside metadata (`stored_at`, `staleness_threshold`, `stale_while_revalidate`). Nginx reads this envelope directly to serve `Age` and `Cache-Control: stale-while-revalidate` headers without calling FastAPI when data is stale but within the SWR window.
-- **Player Cache**: Stores persistent player profiles. This is backed by **PostgreSQL**, with Valkey used for short-lived negative caching (unknown players).
-
-Below is the current list of TTL values configured for the API cache. The latest values are available on the API homepage.
-* Heroes list : 1 day
-* Hero specific data : 1 day
-* Roles list : 1 day
-* Gamemodes list : 1 day
-* Maps list : 1 day
-* Players career : 1 hour
-* Players search : 10 min
-
-## 🐍 Architecture
-
-The codebase follows strict DDD layering — dependencies only flow inward. `domain` has no knowledge of FastAPI, Valkey, or Postgres; it only sees `typing.Protocol` ports, which `adapters` implement.
-
-```mermaid
-flowchart TD
-    api["api — routers, DI, response models"] --> domain
-    api --> adapters
-    api --> infrastructure
-    adapters["adapters — Blizzard client, Valkey cache, Postgres storage, taskiq"] --> domain
-    adapters --> infrastructure
-    domain["domain — parsers, services (SWR), ports"] -.->|logger only| infrastructure["infrastructure — logger, singletons, error helpers"]
-```
-
-### Request flow (Stale-While-Revalidate)
-
-Every cached response is stored in Valkey as an **SWR envelope** containing the payload and three timestamps: `stored_at`, `staleness_threshold`, and `stale_while_revalidate`. Nginx/OpenResty inspects the envelope on every request:
-
-- **Fresh** (age < `staleness_threshold`): Nginx returns cached data immediately, no App involved.
-- **Stale** (age ≥ `staleness_threshold` but < `stale_while_revalidate`): Nginx returns the stale data immediately *and* fires an async enqueue to the background worker to refresh it.
-- **Expired / missing**: Nginx forwards to the App, which fetches from Blizzard, stores a new envelope, and returns the response.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant Nginx
-    participant Valkey
-    participant App
-    participant Worker
-    participant Blizzard
-
-    User->>Nginx: Make an API request
-    Nginx->>Valkey: Check API cache (SWR envelope)
-
-    alt Cache hit (fresh or stale SWR window)
-        Valkey-->>Nginx: Return cached data (with Age header)
-        Nginx-->>User: 200 OK — Cache-Control: stale-while-revalidate set by Nginx
-    else Cache miss
-        Valkey-->>Nginx: No result
-        Nginx->>+App: Forward request
-        alt Fresh data in storage
-            App->>Valkey: Store fresh SWR envelope
-        else Stale data in storage
-            App->>Worker: Enqueue background refresh
-            App->>Valkey: Store stale SWR envelope (short TTL)
-            Note over Worker,Blizzard: Async background refresh
-            Worker->>+Blizzard: Fetch updated data
-            Blizzard-->>-Worker: Return data
-            Worker->>Valkey: Overwrite with fresh SWR envelope
-        else No data yet — first request
-            App->>+Blizzard: Fetch data
-            Blizzard-->>-App: Return data
-            App->>App: Parse response
-            App->>Valkey: Store fresh SWR envelope
-        end
-        App-->>-Nginx: Return data
-        Nginx-->>User: 200 OK
-    end
-```
-
-### Player profile flow
-
-Player profiles follow the same SWR logic, with the addition that parsed profile data is persisted in **PostgreSQL**. The worker compares the current `lastUpdated` value from the Blizzard search endpoint before deciding whether to re-parse the HTML.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant Nginx
-    participant Valkey
-    participant App
-    participant Worker
-    participant PostgreSQL
-    participant Blizzard
-
-    User->>Nginx: Make player profile request
-    Nginx->>Valkey: Check API cache (SWR envelope)
-
-    alt Cache hit (fresh or stale SWR window)
-        Valkey-->>Nginx: Return cached data (with Age header)
-        Nginx-->>User: 200 OK — Cache-Control: stale-while-revalidate set by Nginx
-    else Cache miss
-        Valkey-->>Nginx: No result
-        Nginx->>+App: Forward request
-        alt Fresh profile in PostgreSQL
-            App->>Valkey: Store fresh SWR envelope
-        else Profile past half the staleness threshold
-            App->>Worker: Enqueue refresh_player_profile
-            App->>Valkey: Store stale SWR envelope (short TTL)
-            Note over Worker,Blizzard: Async background refresh
-            Worker->>+Blizzard: Fetch search data (lastUpdated)
-            Blizzard-->>-Worker: Return search data
-            Worker->>+PostgreSQL: Load stored profile
-            PostgreSQL-->>-Worker: Return stored profile
-            alt lastUpdated unchanged
-                Worker->>PostgreSQL: Bump updated_at (reuse stored HTML)
-            else Profile changed
-                Worker->>+Blizzard: Fetch player HTML
-                Blizzard-->>-Worker: Return HTML
-                Worker->>PostgreSQL: Upsert player profile
-            end
-            Worker->>Valkey: Evict player API cache keys
-        else No profile yet, or profile past the staleness threshold
-            App->>+Blizzard: Fetch search data (lastUpdated)
-            Blizzard-->>-App: Return search data
-            alt lastUpdated unchanged
-                App->>PostgreSQL: Bump updated_at (reuse stored HTML)
-            else Profile changed, or no profile yet
-                App->>+Blizzard: Fetch player HTML
-                Blizzard-->>-App: Return HTML
-                App->>PostgreSQL: Upsert player profile
-            end
-            App->>App: Parse HTML
-            App->>Valkey: Store fresh SWR envelope
-        end
-        App-->>-Nginx: Return data
-        Nginx-->>User: 200 OK
-    end
-```
-
-### Background worker
-
-OverFast API runs a separate **taskiq** worker process alongside the FastAPI app:
-
-```shell
-# Worker
-taskiq worker app.worker:broker
-# Scheduler
-taskiq scheduler app.worker:scheduler
-```
-
-**On-demand tasks** (enqueued via SWR stale hits):
-- `refresh_heroes`, `refresh_hero`, `refresh_roles`, `refresh_maps`, `refresh_gamemodes`
-- `refresh_player_profile`
-
-**Scheduled cron tasks**:
-- `cleanup_stale_players` — daily at 03:00 UTC (removes expired profiles from PostgreSQL)
-- `check_new_hero` — daily at 02:00 UTC (detects newly released heroes)
-
-The broker is a custom `ValkeyListBroker` backed by Valkey lists. Deduplication is handled by `ValkeyTaskQueue`, which uses `SET NX` so the same entity (e.g. a player battletag) is never enqueued twice for the same task type.
-
-```mermaid
-flowchart LR
-    Nginx -->|stale hit| App
-    App -->|LPUSH task| ValkeyQueue
-    ValkeyQueue -->|BRPOP| Worker
-    Worker -->|fetch| Blizzard
-    Worker -->|upsert| PostgreSQL
-    Worker -->|store envelope| Valkey
-```
-
-### Blizzard throttle (TCP Slow Start + AIMD)
-
-The `BlizzardThrottle` component manages a self-adjusting inter-request delay that maximises throughput without triggering Blizzard 403s. **Only the HTTP status code is used as a signal** — response latency is intentionally ignored because player profiles are inherently slow and do not indicate rate limiting.
-
-Throttle state (`throttle:delay`, `throttle:ssthresh`, `throttle:streak`, `throttle:last_403`, `throttle:last_request`) is persisted in Valkey so it survives restarts and is shared between the API and worker processes.
-
-**Two phases:**
-
-| Phase | Condition | Behaviour |
-|---|---|---|
-| **Slow Start** | `delay > ssthresh` | Halve delay every N consecutive 200s — fast exponential convergence |
-| **AIMD** | `delay ≤ ssthresh` | Subtract `delta` (50 ms) every M consecutive 200s — cautious linear probe |
-| **Penalty** | Any 403 | Double delay (min `penalty_delay`), set `ssthresh = delay × 2`, reset streak, block recovery for `penalty_duration` s |
-
-```mermaid
-stateDiagram-v2
-    [*] --> SlowStart : startup / post-penalty
-    SlowStart --> SlowStart : 200 (streak < N) — increment streak
-    SlowStart --> SlowStart : 200 (streak = N) — halve delay, reset streak
-    SlowStart --> AIMD : delay ≤ ssthresh
-    AIMD --> AIMD : 200 (streak < M) — increment streak
-    AIMD --> AIMD : 200 (streak = M) — delay −= delta, reset streak
-    AIMD --> AIMD : delay = min_delay — stay at floor
-    SlowStart --> Penalty : 403
-    AIMD --> Penalty : 403
-    Penalty --> SlowStart : penalty_duration elapsed
-    SlowStart --> SlowStart : non-200 — reset streak
-    AIMD --> AIMD : non-200 — reset streak
-```
-
-## 📊 Monitoring
-
-OverFast API ships an optional observability stack built on **Prometheus** and **Grafana**. When enabled, metrics are collected from two sources: **Nginx/OpenResty** (all requests, including Valkey cache hits) via a Lua module, and **FastAPI middleware** (requests that reach the app — cache misses only). Both sources normalize dynamic path segments (player IDs, hero keys) to prevent cardinality explosion, using matching Python and Lua implementations.
-
-![Grafana dashboard screenshot](static/monitoring/grafana_dashboard.png)
-
-Key metrics tracked include request rates and status code distribution, cache hit/miss ratios, Blizzard upstream call rates, AIMD throttle state, and background task throughput. Auto-provisioned Grafana dashboards cover API usage, API health, Blizzard calls, tasks & rate limiting, and system metrics.
-
-Enable the full stack with a single command:
-
-```shell
-just up monitoring=true
-```
-
-`GRAFANA_ADMIN_PASSWORD` has no default and **must** be set in `.env`; `just up monitoring`/`make up_monitoring` refuse to start the stack otherwise.
-
-For detailed metric definitions, normalization rules, dashboard descriptions, and troubleshooting, see [app/monitoring/README.md](app/monitoring/README.md).
 
 ## 🤝 Contributing
 
