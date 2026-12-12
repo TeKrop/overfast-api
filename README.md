@@ -336,7 +336,7 @@ Contributions, issues and feature requests are welcome ! Do you want to update t
 
 
 ## 🚀 Community projects
-Projects using OverFast API as a data source are listed below. Using it in your project? Reach out via email with your project link, and I'll add it!
+Projects using OverFast API as a data source are listed below. Using it in your project ? Create a PR to update the README.md, or reach out via email with your project link, and I'll add it !
 
 - Counterwatch, an Overwatch overlay and stat tracker (https://www.counterwatch.gg)
 - Futuregamers Interface, including an Overwatch profile tracker (https://fi.futuregamers.eu/overwatch)
