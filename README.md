@@ -340,6 +340,7 @@ Projects using OverFast API as a data source are listed below. Using it in your 
 
 - Counterwatch, an Overwatch overlay and stat tracker (https://www.counterwatch.gg)
 - Futuregamers Interface, including an Overwatch profile tracker (https://fi.futuregamers.eu/overwatch)
+- Overbot, a Discord bot for Overwatch with player stats, rank levels, hero meta, OWCS esport scores and LFG listings (https://overbot.net/)
 - overwatch_py, an async Python client for the OverFast API (https://github.com/Leo890728/overwatch_py)
 - OverwatchPy, a Python wrapper for the API (https://github.com/alexraskin/overwatchpy)
 - OWT, an Overwatch tournament platform with brackets, drafts, rank tracking and player stats (https://github.com/CraazzzyyFoxx/overwatch-tournaments)
