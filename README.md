@@ -450,6 +450,7 @@ Projects using OverFast API as a data source are listed below. Using it in your 
 - overwatch_py, an async Python client for the OverFast API (https://github.com/Leo890728/overwatch_py)
 - OverwatchPy, a Python wrapper for the API (https://github.com/alexraskin/overwatchpy)
 - OWT, an Overwatch tournament platform with brackets, drafts, rank tracking and player stats (https://github.com/CraazzzyyFoxx/overwatch-tournaments)
+- SeeMeta, a website with an Overwatch hero tier list, hero pages, perks and maps (https://seemeta.com/en/overwatch/tier-list)
 - Watch Over, mobile app by @Backxtar (https://gitlab.backxtar.de/backxtar/watch-over-app)
 
 ## 🙏 Credits
