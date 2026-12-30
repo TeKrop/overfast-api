@@ -16,6 +16,7 @@
 * [✨ Live instance](#-live-instance)
   * [Data conventions](#data-conventions)
   * [Cache durations](#cache-durations)
+* [🤖 AI agents](#-ai-agents)
 * [🐋 Self-hosting](#-self-hosting)
   * [Running behind a reverse proxy](#running-behind-a-reverse-proxy)
   * [Settings](#settings)
@@ -60,6 +61,15 @@ Below is the current list of TTL values configured for the API cache. The latest
 * Maps list : 1 day
 * Players career : 1 hour
 * Players search : 10 min
+
+## 🤖 AI agents
+The [`overfast-api` skill](skills/overfast-api/SKILL.md) teaches AI agents (Claude Code, Codex, Cursor, etc.) which endpoint to call, how to find a player and how to handle errors. Install it in your project with the [`skills`](https://github.com/vercel-labs/skills) CLI :
+
+```shell
+npx skills add TeKrop/overfast-api
+```
+
+You can also copy the `skills/overfast-api` folder into your agent's skills directory (`.claude/skills/` for Claude Code).
 
 ## 🐋 Self-hosting
 Running the project is straightforward. Ensure you have `docker` and `docker compose` installed. Next, generate a `.env` file using the provided `.env.dist` template, and set `POSTGRES_PASSWORD` (and `GRAFANA_ADMIN_PASSWORD` if enabling monitoring) — these ship blank on purpose. `POSTGRES_PASSWORD` is required by docker compose itself; `GRAFANA_ADMIN_PASSWORD` is checked by the `just up`/`make up` monitoring targets before starting the stack. Finally, if `just` is already installed on your machine, execute the following command :
